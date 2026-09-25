@@ -5,6 +5,7 @@
 #include "itch/platform.hpp"
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 
@@ -12,6 +13,11 @@ namespace itch {
 
 template <class Handler, class M>
 concept HandlesMessage = requires(Handler& h, const M& m) { h.on(m); };
+
+template <class Handler>
+concept Filtering = requires(const Handler& h, uint8_t type, uint16_t locate) {
+    { h.wants(type, locate) } -> std::convertible_to<bool>;
+};
 
 template <class Handler>
 concept Prefetching = requires(const Handler& h, const uint8_t* p, std::size_t n) { h.prefetch(p, n); };
@@ -24,6 +30,7 @@ public:
         uint64_t unknown_type = 0;
         uint64_t bad_length   = 0;
         uint64_t empty        = 0;
+        uint64_t filtered     = 0;
         std::array<uint64_t, 256> by_type{};
     };
 
@@ -40,6 +47,9 @@ public:
         }
         ++stats_.messages;
         ++stats_.by_type[type];
+        if constexpr (Filtering<Handler>) {
+            if (!handler_.wants(type, load_be16(msg + 1))) { ++stats_.filtered; return; }
+        }
         static constexpr auto kTable = make_dispatch_table();
         kTable[type](handler_, msg);
     }
