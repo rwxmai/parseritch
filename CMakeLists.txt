@@ -156,6 +156,8 @@ set(ITCH_TEST_SOURCES
     tests/test_histogram.cpp)
 set(ITCH_BENCH_SOURCES
     bench/bm_kernels.cpp
+    bench/bm_book.cpp
+    bench/bm_parse.cpp
     bench/bm_main.cpp)
 
 # keep the two builds separate so the linker can't pick the avx2 copy of an inline function for both
