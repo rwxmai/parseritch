@@ -5,6 +5,7 @@
 #include "itch/order_book.hpp"
 #include "itch/platform.hpp"
 
+#include <concepts>
 #include <type_traits>
 
 namespace itch {
@@ -21,6 +22,11 @@ concept SinkOnBook = requires(Sink& s, const M& m, const BookUpdate& u) { s.on_b
 
 template <class Sink, class M>
 concept SinkOn = requires(Sink& s, const M& m) { s.on(m); };
+
+template <class Sink>
+concept SinkWants = requires(const Sink& s, uint8_t type, uint16_t locate) {
+    { s.wants(type, locate) } -> std::convertible_to<bool>;
+};
 
 template <class Sink>
 class BookBuilder {
@@ -61,9 +67,19 @@ public:
         sink_.on(m);
     }
 
+    // filter by locate so we don't keep a fill and skip its add
+    [[nodiscard]] ITCH_ALWAYS_INLINE bool wants(uint8_t type, uint16_t locate) const
+        requires SinkWants<Sink>
+    {
+        return sink_.wants(type, locate);
+    }
+
     // the parser hasn't checked the type length yet so only touch bytes we know are there
     ITCH_ALWAYS_INLINE void prefetch(const uint8_t* msg, std::size_t len) const noexcept {
         if (len < 19) return;
+        if constexpr (SinkWants<Sink>) {
+            if (!sink_.wants(msg[0], load_be16(msg + 1))) return;
+        }
         switch (msg[0]) {
             case 'A': case 'F':
                 engine_.prefetch_order(load_be64(msg + 11));
