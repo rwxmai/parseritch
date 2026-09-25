@@ -1,0 +1,99 @@
+#pragma once
+
+#include "itch/bytes.hpp"
+#include "itch/messages.hpp"
+#include "itch/order_book.hpp"
+#include "itch/platform.hpp"
+
+#include <type_traits>
+
+namespace itch {
+
+template <class M>
+inline constexpr bool is_book_message_v =
+    std::is_same_v<M, MsgAddOrder> || std::is_same_v<M, MsgAddOrderMpid> ||
+    std::is_same_v<M, MsgOrderExecuted> || std::is_same_v<M, MsgOrderExecutedWithPrice> ||
+    std::is_same_v<M, MsgOrderCancel> || std::is_same_v<M, MsgOrderDelete> ||
+    std::is_same_v<M, MsgOrderReplace>;
+
+template <class Sink, class M>
+concept SinkOnBook = requires(Sink& s, const M& m, const BookUpdate& u) { s.on_book(m, u); };
+
+template <class Sink, class M>
+concept SinkOn = requires(Sink& s, const M& m) { s.on(m); };
+
+template <class Sink>
+class BookBuilder {
+public:
+    BookBuilder(BookEngine& engine, Sink& sink) noexcept : engine_(engine), sink_(sink) {}
+
+    ITCH_ALWAYS_INLINE void on(const MsgAddOrder& m) {
+        notify(m, engine_.add(m.locate, m.ref, static_cast<uint8_t>(m.side), m.shares, m.price));
+    }
+    ITCH_ALWAYS_INLINE void on(const MsgAddOrderMpid& m) {
+        notify(m, engine_.add(m.locate, m.ref, static_cast<uint8_t>(m.side), m.shares, m.price));
+    }
+    ITCH_ALWAYS_INLINE void on(const MsgOrderExecuted& m) {
+        notify(m, engine_.reduce(m.ref, m.executed_shares));
+    }
+    ITCH_ALWAYS_INLINE void on(const MsgOrderExecutedWithPrice& m) {
+        notify(m, engine_.reduce(m.ref, m.executed_shares));
+    }
+    ITCH_ALWAYS_INLINE void on(const MsgOrderCancel& m) {
+        notify(m, engine_.reduce(m.ref, m.cancelled_shares));
+    }
+    ITCH_ALWAYS_INLINE void on(const MsgOrderDelete& m) {
+        notify(m, engine_.remove(m.ref));
+    }
+    ITCH_ALWAYS_INLINE void on(const MsgOrderReplace& m) {
+        notify(m, engine_.replace(m.original_ref, m.new_ref, m.shares, m.price));
+    }
+
+    // allocate the levels when the directory comes in so the first add doesn't have to
+    void on(const MsgStockDirectory& m) {
+        engine_.prepare(m.locate);
+        if constexpr (SinkOn<Sink, MsgStockDirectory>) sink_.on(m);
+    }
+
+    template <class M>
+        requires(!is_book_message_v<M> && !std::is_same_v<M, MsgStockDirectory> && SinkOn<Sink, M>)
+    ITCH_ALWAYS_INLINE void on(const M& m) {
+        sink_.on(m);
+    }
+
+    // the parser hasn't checked the type length yet so only touch bytes we know are there
+    ITCH_ALWAYS_INLINE void prefetch(const uint8_t* msg, std::size_t len) const noexcept {
+        if (len < 19) return;
+        switch (msg[0]) {
+            case 'A': case 'F':
+                engine_.prefetch_order(load_be64(msg + 11));
+                engine_.prefetch_book(load_be16(msg + 1));
+                break;
+            case 'E': case 'C': case 'X': case 'D':
+                engine_.prefetch_order(load_be64(msg + 11));
+                break;
+            case 'U':
+                engine_.prefetch_order(load_be64(msg + 11));
+                if (len >= 27) engine_.prefetch_order(load_be64(msg + 19));
+                break;
+            default:
+                break;
+        }
+    }
+
+    [[nodiscard]] BookEngine& engine() noexcept { return engine_; }
+    [[nodiscard]] Sink& sink() noexcept { return sink_; }
+
+private:
+    template <class M>
+    ITCH_ALWAYS_INLINE void notify(const M& m, const BookUpdate& u) {
+        if constexpr (SinkOnBook<Sink, M>) sink_.on_book(m, u);
+    }
+
+    BookEngine& engine_;
+    Sink&       sink_;
+};
+
+struct NullSink {};
+
+}
