@@ -125,4 +125,40 @@ private:
     Stats    stats_{};
 };
 
+struct Frame {
+    const uint8_t* data;
+    std::size_t    len;
+
+    [[nodiscard]] ITCH_ALWAYS_INLINE uint8_t  type() const noexcept { return data[0]; }
+    [[nodiscard]] ITCH_ALWAYS_INLINE uint16_t locate() const noexcept { return load_be16(data + 1); }
+    [[nodiscard]] ITCH_ALWAYS_INLINE uint16_t tracking() const noexcept { return load_be16(data + 3); }
+    [[nodiscard]] ITCH_ALWAYS_INLINE uint64_t timestamp() const noexcept { return load_be48_overread(data + 5); }
+};
+
+struct FrameScan {
+    std::size_t consumed  = 0;
+    uint64_t    frames    = 0;
+    uint64_t    malformed = 0;
+    uint64_t    empty     = 0;
+};
+
+// skip dispatch when all we need is the header
+template <class F>
+FrameScan for_each_frame(const uint8_t* buf, std::size_t len, F&& f) {
+    FrameScan r;
+    std::size_t off = 0;
+    while (off + 2 <= len) {
+        const std::size_t n = load_be16(buf + off);
+        if (ITCH_UNLIKELY(off + 2 + n > len)) break;
+        const uint8_t* msg = buf + off + 2;
+        off += 2 + n;
+        if (ITCH_UNLIKELY(n == 0)) { ++r.empty; continue; }
+        if (ITCH_UNLIKELY(kMessageLength[msg[0]] != n)) { ++r.malformed; continue; }
+        ++r.frames;
+        f(Frame{msg, n});
+    }
+    r.consumed = off;
+    return r;
+}
+
 }
