@@ -137,6 +137,7 @@ set(ITCH_TEST_SOURCES
     tests/test_add_order_decode.cpp
     tests/test_concurrency.cpp
     tests/test_mold_udp64.cpp
+    tests/test_packet.cpp
     tests/test_histogram.cpp)
 
 # keep the two builds separate so the linker can't pick the avx2 copy of an inline function for both
