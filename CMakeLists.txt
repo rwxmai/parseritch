@@ -123,7 +123,8 @@ endif()
 set(ITCH_LIB_SOURCES
     src/itch/memory.cpp)
 set(ITCH_TEST_SOURCES
-    tests/test_messages.cpp)
+    tests/test_messages.cpp
+    tests/test_parser.cpp)
 
 # keep the two builds separate so the linker can't pick the avx2 copy of an inline function for both
 function(itch_add_variant suffix march)
